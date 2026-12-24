@@ -3622,6 +3622,8 @@
               model: conv.model,
               messages: apiMsgs,
               stream: true,
+              // Muse Glimmer defaults to xhigh, which takes minutes on a CPU.
+              ...(conv.model.startsWith('muse-glimmer') && { think: 'low' }),
               options: {
                 temperature:
                   parseFloat(document.getElementById('temp-input')?.value) ||
@@ -3648,12 +3650,15 @@
 
           const reader = res.body.getReader();
           const dec = new TextDecoder();
-          if (contentEl) contentEl.innerHTML = '';
-
           function handleLine(line) {
             if (!line.trim()) return;
             try {
               const p = JSON.parse(line);
+              if (p.message?.thinking && !hasReceivedToken) {
+                // Keep the typing dots up while the model reasons.
+                statusTimers.forEach(clearTimeout);
+                if (statusEl) statusEl.textContent = 'Thinking';
+              }
               if (p.message?.content) {
                 const txt = p.message.content;
                 aiMsg.content += txt;
