@@ -23,6 +23,9 @@ SHARED_DIR="$USB_ROOT/Shared"
 SHARED_BIN="$SHARED_DIR/bin"
 MODELS_DIR="$SHARED_DIR/models"
 
+# No effect on Android: llama-server ignores this and loads only the one model passed with -m.
+export OLLAMA_MAX_LOADED_MODELS=1
+
 if [ ! -f "$SHARED_BIN/llama-server-android" ]; then
     echo "==================================================="
     echo "  ERROR: Android Native Engine Not Found!"
@@ -32,17 +35,17 @@ if [ ! -f "$SHARED_BIN/llama-server-android" ]; then
     exit 1
 fi
 
-# Find the first .gguf file to load automatically
-MODEL_FILE=$(ls "$MODELS_DIR"/*.gguf 2>/dev/null | head -n 1)
+# Collect the available .gguf models
+MODELS=()
+for f in "$MODELS_DIR"/*.gguf; do
+    [ -f "$f" ] && MODELS+=("$f")
+done
 
-if [ -z "$MODEL_FILE" ]; then
+if [ "${#MODELS[@]}" -eq 0 ]; then
     echo "ERROR: No .gguf models found in Shared/models/!"
     echo "Please download a model using install.sh first."
     exit 1
 fi
-
-echo "  Auto-selected model: $(basename "$MODEL_FILE")"
-echo ""
 
 # Acquire wakelock to prevent Android from killing the process
 echo "Acquiring Termux wakelock (prevents sleep)..."
@@ -52,6 +55,26 @@ termux-wake-lock 2>/dev/null || true
 if curl -s http://127.0.0.1:8080/v1/models > /dev/null 2>&1; then
     echo "[OK] Llama engine is already running!"
 else
+    # Pick a model (asks only when there is more than one; Enter picks the first)
+    MODEL_FILE="${MODELS[0]}"
+    if [ "${#MODELS[@]}" -gt 1 ]; then
+        echo "  Available models:"
+        for i in "${!MODELS[@]}"; do
+            echo "  [$((i + 1))] $(basename "${MODELS[$i]}")"
+        done
+        echo ""
+        while read -r -p "  Choose a model (1-${#MODELS[@]}, Enter for 1): " CHOICE; do
+            CHOICE="${CHOICE:-1}"
+            if [[ "$CHOICE" =~ ^[1-9][0-9]*$ ]] && [ "$CHOICE" -le "${#MODELS[@]}" ]; then
+                MODEL_FILE="${MODELS[$((CHOICE - 1))]}"
+                break
+            fi
+            echo "  Invalid choice."
+        done
+    fi
+    echo "  Selected model: $(basename "$MODEL_FILE")"
+    echo ""
+
     echo "Starting offline Android AI Engine (Llama-Server)..."
     
     # Run llama-server natively. -c 2048 limits context to fit in mobile RAM

@@ -23,6 +23,7 @@ export OLLAMA_HOME="$OLLAMA_RUNTIME"
 export OLLAMA_TMPDIR="$OLLAMA_RUNTIME/tmp"
 export OLLAMA_ORIGINS="*"
 export OLLAMA_HOST="127.0.0.1:11434"
+export OLLAMA_MAX_LOADED_MODELS=1
 mkdir -p "$OLLAMA_RUNTIME/tmp"
 # -------------------------------------------------------
 
