@@ -3545,11 +3545,18 @@
 
         S.abort = new AbortController();
         let timedOut = false;
-        const CHAT_TIMEOUT_MS = 120000; // 2 min safety net
-        const chatTimeout = setTimeout(() => {
-          timedOut = true;
-          if (S.abort) S.abort.abort();
-        }, CHAT_TIMEOUT_MS);
+        // Abort only when the engine goes silent, not when a reply is long.
+        const FIRST_DATA_TIMEOUT_MS = 600000; // model load + prompt processing
+        const IDLE_TIMEOUT_MS = 120000; // gap between pieces of a reply
+        let chatTimeout;
+        const armTimeout = (ms) => {
+          clearTimeout(chatTimeout);
+          chatTimeout = setTimeout(() => {
+            timedOut = true;
+            if (S.abort) S.abort.abort();
+          }, ms);
+        };
+        armTimeout(FIRST_DATA_TIMEOUT_MS);
 
         const statusTimers = [];
         statusTimers.push(
@@ -3619,6 +3626,7 @@
                 temperature:
                   parseFloat(document.getElementById('temp-input')?.value) ||
                   0.7,
+                num_ctx: 8192, // room for history plus long replies
               },
             }),
             signal: S.abort.signal,
@@ -3642,26 +3650,33 @@
           const dec = new TextDecoder();
           if (contentEl) contentEl.innerHTML = '';
 
+          function handleLine(line) {
+            if (!line.trim()) return;
+            try {
+              const p = JSON.parse(line);
+              if (p.message?.content) {
+                const txt = p.message.content;
+                aiMsg.content += txt;
+                tokenCount += Math.max(1, Math.ceil(txt.length / 4));
+                hasReceivedToken = true;
+                if (statusEl) statusEl.textContent = '';
+                renderLive();
+                updateStats();
+              }
+            } catch {}
+          }
+
+          // A read can end mid-line, so keep the unfinished part for the next one.
+          let pending = '';
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-            const chunk = dec.decode(value, { stream: true });
-            for (const line of chunk.split('\n')) {
-              if (!line.trim()) continue;
-              try {
-                const p = JSON.parse(line);
-                if (p.message?.content) {
-                  const txt = p.message.content;
-                  aiMsg.content += txt;
-                  tokenCount += Math.max(1, Math.ceil(txt.length / 4));
-                  hasReceivedToken = true;
-                  if (statusEl) statusEl.textContent = '';
-                  renderLive();
-                  updateStats();
-                }
-              } catch {}
-            }
+            armTimeout(IDLE_TIMEOUT_MS);
+            const lines = (pending + dec.decode(value, { stream: true })).split('\n');
+            pending = lines.pop();
+            lines.forEach(handleLine);
           }
+          handleLine(pending + dec.decode());
 
           const elapsed = (performance.now() - streamStart) / 1000;
           aiMsg.stats = {
