@@ -11,3 +11,6 @@ Shared/logs/
 .DS_Store
 Thumbs.db
 __pycache__/
+
+# Downloaded engine libraries
+Shared/lib/

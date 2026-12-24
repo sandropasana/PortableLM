@@ -1456,7 +1456,7 @@ def main():
     print()
     print("-" * 55)
 
-    server = ThreadedHTTPServer(("0.0.0.0", CHAT_SERVER_PORT), ChatHandler)
+    server = ThreadedHTTPServer(("127.0.0.1", CHAT_SERVER_PORT), ChatHandler)
 
     # Open browser in background thread
     if "--no-browser" not in sys.argv:
